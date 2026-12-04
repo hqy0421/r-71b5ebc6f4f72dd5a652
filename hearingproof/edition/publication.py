@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+from ..audio import sync
 from ..review import editorial
 from ..storage.ledger import RuleError, allocate, require, text_field
 from ..audio.recording import timecode
@@ -27,10 +28,11 @@ def quote(state, body):
     return entry
 
 
-def quote_evidence(state, quote_id):
+def quote_evidence(state, recording, quote_id):
     quote_row = require(state["quotes"], quote_id, "quote")
     row = selectable(state, quote_row["revision_id"])
     source = state["observations"][row["source_id"]]
+    span = sync.resolve_span(state, recording, row["channel"], row["start_ms"], row["end_ms"])
     decisions = [{"objection_id": item["id"], "action": item["decision"]["action"],
                   "actor": item["decision"]["actor"], "reason": item["decision"]["reason"]}
                  for item in state["disputes"].values() if item["decision"] and
@@ -40,8 +42,10 @@ def quote_evidence(state, quote_id):
         "text_span": [quote_row["start"], quote_row["end"]],
         "speaker": {"id": row["speaker"], "label": state["speakers"][row["speaker"]]},
         "anchor": {"recording_sha256": source["recording_sha256"], "channel": row["channel"],
-                   "start_ms": row["start_ms"], "end_ms": row["end_ms"],
-                   "from": timecode(row["start_ms"]), "to": timecode(row["end_ms"])},
+                   "start_ms": span["start_ms"], "end_ms": span["end_ms"],
+                   "from": timecode(span["start_ms"]), "to": timecode(span["end_ms"]),
+                   "transcript_start_ms": row["start_ms"], "transcript_end_ms": row["end_ms"],
+                   "calibration": sync.current_id(state)},
         "basis": {"observation_id": source["id"], "recognizer": source["recognizer"],
                   "editor": row["actor"], "editor_reason": row["reason"],
                   "selector": quote_row["actor"], "selection_reason": quote_row["reason"],
@@ -49,7 +53,7 @@ def quote_evidence(state, quote_id):
     }
 
 
-def preview(state, body):
+def preview(state, recording, body):
     sections = body.get("sections")
     if not isinstance(sections, list) or not 1 <= len(sections) <= 30:
         raise RuleError("Choose between one and thirty publication sections")
@@ -64,20 +68,27 @@ def preview(state, body):
             raise RuleError("Choose between one and one hundred citations for each section")
         citations = []
         for ident in ids:
-            item = quote_evidence(state, ident)
+            item = quote_evidence(state, recording, ident)
             if ident in seen:
                 raise RuleError("A citation can be placed only once in an edition")
             seen.add(ident)
             citations.append(item)
         entries.append({"title": title, "citations": citations})
-    return {"title": text_field(body.get("title"), "edition title", 200), "sections": entries}
+    return {"title": text_field(body.get("title"), "edition title", 200), "sections": entries,
+            "calibration": sync.current_id(state)}
 
 
-def publish(state, revision, body):
+def publish(state, recording, revision, body):
     if "expected_revision" in body and (type(body["expected_revision"]) is not int
                                         or body["expected_revision"] != revision):
         raise RuleError("Hearing changed after preview; create a new preview", 409)
-    result = preview(state, body)
+    if "expected_calibration" in body:
+        expected = body["expected_calibration"]
+        if expected is not None and type(expected) is not str:
+            raise RuleError("expected_calibration names a calibration version")
+        if expected != sync.current_id(state):
+            raise RuleError("Calibration changed after preview; create a new preview", 409)
+    result = preview(state, recording, body)
     edition = {"id": allocate(state, "edition"), "hearing_id": state["hearing_id"],
                "source_revision": revision, **result, **editorial.responsibility(body)}
     state["editions"][edition["id"]] = deepcopy(edition)

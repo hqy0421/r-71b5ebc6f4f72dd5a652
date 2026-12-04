@@ -30,8 +30,9 @@ split and accept each line. Accepted lines can be selected as publication excerp
 challenged through the objection tool. Editions supports saved drafts, previews,
 publication, and comparison of committed versions.
 
-Use Listen for per-channel waveforms and levels, Notebook for listening points, and
-Playlists to replay chosen audio ranges in order. Session plan manages the running
+Use Listen for per-channel waveforms and levels, Sync points for the verified
+calibration map, Notebook for listening points, and Playlists to replay chosen
+audio ranges in order. Session plan manages the running
 order and speaker directory. Queue maintains editorial work independently of transcript
 acceptance. Glossary highlights spelling variants for listening, and the report tabs
 show evidence history, coverage, activity, and printable review worksheets. The
@@ -51,12 +52,16 @@ worksheet CSV identifies the ledger revision used to build the report.
 | GET /objections | List objections and decisions. |
 | POST /objections/{objection_id}/resolve | Send actor and reason with action dismiss or uphold. Uphold also needs a correction object with at least one changed editorial field. |
 | POST /quotes | Send revision_id of an eligible accepted revision, actor, reason, and optionally start/end Unicode code-point offsets. Offsets describe a half-open interval in the accepted text. |
-| POST /preview | Send title and sections, an ordered array of objects with title and ordered quote_ids. Returns composed quotes and expected_revision. |
-| POST /editions | Send the same plan as preview with actor and reason. Pass expected_revision from the preview for an optimistic commit guard. |
+| GET /tools/sync | List the calibration versions and the current sync-point map. |
+| POST /tools/sync | Send actor, reason and points: per-channel arrays of {transcript_ms, recording_ms} correspondences verified by listening. Saves a new calibration version and makes it current. |
+| POST /preview | Send title and sections, an ordered array of objects with title and ordered quote_ids. Returns composed quotes, the current calibration and expected_revision. |
+| POST /editions | Send the same plan as preview with actor and reason. Pass expected_revision and expected_calibration from the preview for optimistic commit guards. |
 | GET /editions | List committed editions. |
 | GET /editions/{edition_id} | Return the committed JSON snapshot and its citation evidence. Suffix the ID with .txt for plain text. |
 
-Times are nonnegative integer milliseconds with half-open endpoints. A quote can select a substring. Its audio timecode covers the parent accepted editorial segment. The recognition adapter does not supply word timestamps. When a model marks a draft as overlapping, the editor may split it across channels or reject it before creating any quote. Splits create pending parts, each with the original observation ID and its own interval, channel and speaker. Call accept for each part the editor confirms. Same-channel parts of a split may touch at their endpoints.
+Times are nonnegative integer milliseconds with half-open endpoints. A quote can select a substring. Its audio timecode covers the parent accepted editorial segment, mapped from the transcript timeline back to the original recording through the current calibration. The recognition adapter does not supply word timestamps. When a model marks a draft as overlapping, the editor may split it across channels or reject it before creating any quote. Splits create pending parts, each with the original observation ID and its own interval, channel and speaker. Call accept for each part the editor confirms. Same-channel parts of a split may touch at their endpoints.
+
+Transcript times and recording times can drift apart over a long recording. The editor verifies correspondences by listening and stores them as sync points — a transcript_ms paired with a recording_ms on one channel. Each save creates an immutable calibration version and makes it current. The current calibration maps every quote endpoint back to the original audio: the offset interpolates linearly between adjacent points, ramps from zero at the recording start before the first point, and holds the latest verified offset beyond the last point. A quote that spans a sync point maps its start and its end in their own segments. Preview and edition anchors carry the calibration version, so the auditioned and published timecodes always agree, and a committed edition keeps the anchors resolved at publication time: recalibrating never moves an old citation, and re-listening an old edition replays the calibration of its time.
 
 Recognition suggestions below 0.70 or without a roster speaker remain visible in raw evidence and produce no draft. An open objection blocks a quote from selection or fresh publication. An upheld objection retires the accepted revision and supplies a new one. Existing quotes continue to point to their selected historical revision and must be selected again for a new publication from its successor. Previously published editions retain their original content and supporting evidence.
 

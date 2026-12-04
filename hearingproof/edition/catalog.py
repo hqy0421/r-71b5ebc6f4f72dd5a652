@@ -3,20 +3,30 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from ..storage.ledger import require
+from ..audio import sync
+from ..storage.ledger import RuleError, require
 from ..review.editorial import is_active, open_disputes
 
 
-def quotes(state):
+def quotes(state, recording):
     result = []
     for selection in state["quotes"].values():
         row = state["revisions"][selection["revision_id"]]
         disputes = open_disputes(state, row["id"])
         status = "Historical revision" if not is_active(state, row) else "Open objection" if disputes else "Available"
-        result.append({
+        entry = {
             **selection, "status": status, "speaker": state["speakers"][row["speaker"]], "channel": row["channel"],
-            "start_ms": row["start_ms"], "end_ms": row["end_ms"], "objections": [item["id"] for item in disputes],
-        })
+            "start_ms": row["start_ms"], "end_ms": row["end_ms"],
+            "transcript_start_ms": row["start_ms"], "transcript_end_ms": row["end_ms"],
+            "calibration": sync.current_id(state),
+            "objections": [item["id"] for item in disputes],
+        }
+        try:
+            span = sync.resolve_span(state, recording, row["channel"], row["start_ms"], row["end_ms"])
+            entry["start_ms"], entry["end_ms"] = span["start_ms"], span["end_ms"]
+        except RuleError as error:
+            entry["sync_error"] = str(error)
+        result.append(entry)
     return sorted(result, key=lambda row: (row["start_ms"], row["id"]))
 
 

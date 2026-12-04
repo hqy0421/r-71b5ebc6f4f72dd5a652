@@ -1,5 +1,5 @@
 import {
-    accept, action, api, badge, choice, columns, details, element, field, idPath, input,
+    accept, action, api, badge, choice, clock, columns, details, element, field, idPath, input,
     muted, notice, panel, query, required, row, span, stack, table, title,
 } from "./ui.js";
 
@@ -16,7 +16,16 @@ function line(item, play) {
             details([["Observation", item.basis.observation_id], ["Recognizer", item.basis.recognizer],
                 ["Editor", item.basis.editor], ["Review reason", item.basis.editor_reason],
                 ["Selected by", item.basis.selector], ["Selection reason", item.basis.selection_reason],
+                ["Calibration", item.anchor.calibration ?? "Identity (no sync points)"],
+                ...(item.anchor.transcript_start_ms === undefined ? [] :
+                    [["Transcript", `${clock(item.anchor.transcript_start_ms)} – ${clock(item.anchor.transcript_end_ms)}`]]),
                 ["Decisions", item.basis.decisions.map(decision => `${decision.objection_id} ${decision.action}`).join(", ")]])));
+}
+
+function quoteTiming(item) {
+    if (item.sync_error) return muted(`Sync error: ${item.sync_error}`);
+    if (item.transcript_start_ms === item.start_ms && item.transcript_end_ms === item.end_ms) return null;
+    return muted(`Transcript ${clock(item.transcript_start_ms)} – ${clock(item.transcript_end_ms)} · ${item.calibration ?? "no calibration"}`);
 }
 
 function editionBody(edition, context) {
@@ -139,6 +148,7 @@ function createEdition(quotes, drafts, context) {
             return element("article", {class: "card stack"},
                 row(badge(item.status), element("strong", {}, item.speaker), muted(`${item.id} · ${span(item)}`)),
                 element("p", {class: "quote"}, item.excerpt),
+                quoteTiming(item),
                 row(action("Listen", () => context.play(item)), action(used ? "In edition" : "Add to section", () => {
                     plan[currentSection].ids.push(item.id);
                     clearPreview();
@@ -212,7 +222,7 @@ function createEdition(quotes, drafts, context) {
         const token = JSON.stringify(body);
         const result = await api("/preview", body);
         if (token !== JSON.stringify(request())) throw new Error("Composition changed. Preview the current edition.");
-        verified = {token, revision: result.expected_revision};
+        verified = {token, revision: result.expected_revision, calibration: result.calibration};
         preview.replaceChildren(editionBody(result, context));
         save.disabled = false;
         notice("Edition preview is ready.");
@@ -222,7 +232,7 @@ function createEdition(quotes, drafts, context) {
         const body = request();
         if (!verified || verified.token !== JSON.stringify(body)) throw new Error("Preview this edition before publication.");
         const posted = await api("/editions", {...body, actor: context.getActor(), reason: required(reason, "publication reason"),
-            expected_revision: verified.revision});
+            expected_revision: verified.revision, expected_calibration: verified.calibration});
         workspace.replaceChildren(panel(element("h2", {}, `Published ${posted.id}`),
             row(element("a", {href: idPath("/editions", posted.id)}, "Edition JSON"),
                 element("a", {href: idPath("/editions", posted.id + ".txt")}, "Plain text")),

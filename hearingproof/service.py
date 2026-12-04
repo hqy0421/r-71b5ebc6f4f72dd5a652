@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .audio import playlists, recognition
+from .audio import playlists, recognition, sync
 from .edition import drafts, publication
 from .review import assignments, dispute, editorial, terminology, worksheet
 from .storage.ledger import Ledger, RuleError, require
@@ -26,7 +26,7 @@ class Hearing:
             "hearing_id": "northbank-path", "recording_sha256": self.recording.digest,
             "speakers": {"chair": "Chair", "witness": "Access witness", "resident": "North Bank resident"},
             "serial": 0, "run": None, "observations": {}, "revisions": {}, "successors": {},
-            "disputes": {}, "quotes": {}, "editions": {},
+            "disputes": {}, "quotes": {}, "editions": {}, "calibrations": {}, "calibration_current": None,
         }
         self.ledger = Ledger(database, initial)
         _, state = self.ledger.read()
@@ -87,7 +87,7 @@ class Hearing:
     def post(self, parts, body):
         if parts == ["preview"]:
             revision, state = self.ledger.read()
-            return 200, {"expected_revision": revision, **publication.preview(state, body)}, None
+            return 200, {"expected_revision": revision, **publication.preview(state, self.recording, body)}, None
         with self.ledger.change() as (revision, state):
             if parts == ["tools", "notebook"]:
                 return 201, notebook.add_entry(state, self.recording, body), None
@@ -108,6 +108,8 @@ class Hearing:
                     return 200, assignments.store(state, body, ident), None
                 if key == "glossary":
                     return 200, terminology.store_term(state, body, ident), None
+                if key == "sync" and ident is None:
+                    return 201, sync.record(state, self.recording, body), None
             if parts == ["recognize"]:
                 result = recognition.recognize(state, self.recording, self.adapter)
                 return 200, result, None
@@ -121,7 +123,7 @@ class Hearing:
             if parts == ["quotes"]:
                 return 201, publication.quote(state, body), None
             if parts == ["editions"]:
-                return 201, publication.publish(state, revision, body), None
+                return 201, publication.publish(state, self.recording, revision, body), None
             raise RuleError("Unknown endpoint", 404)
 
 

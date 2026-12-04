@@ -1,5 +1,6 @@
 import {action, api, element, notice, title} from "./ui.js";
 import {listenView, player} from "./listen.js";
+import {syncView} from "./sync.js";
 import {reviewView, objectionsView} from "./editor.js";
 import {editionsView} from "./publish.js";
 import {activityView, auditView, coverageView, notebookView} from "./reports.js";
@@ -12,6 +13,7 @@ import {worksheetView} from "./worksheet.js";
 const pages = new Map([
     ["review", ["Review", reviewView]],
     ["listen", ["Listen", listenView]],
+    ["sync", ["Sync points", syncView]],
     ["planning", ["Session plan", planningView]],
     ["queue", ["Queue", queueView]],
     ["glossary", ["Glossary", glossaryView]],
